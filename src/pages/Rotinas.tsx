@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Reorder, useDragControls } from 'framer-motion'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { editorPath, findBySlug, looksLikeId, slugMap } from '../lib/slug'
@@ -8,6 +8,7 @@ import { Icon, Panel } from '../components/ui/ui'
 import { HelpButton } from '../components/help/HelpButton'
 import { LeaveDialog, SaveStatus, useLeaveGuard, useSaveState, waitForSave } from '../components/routines/SaveGuard'
 import { showToast } from '../components/ui/Toast'
+import { ClampedDescription, DescriptionField, DescriptionReveal, DescriptionToggle, descriptionPatch } from '../components/ui/Description'
 import { WeekDays } from '../components/routines/WeekDays'
 import { ScheduleField, type SchedulePatch } from '../components/routines/ScheduleField'
 import { useRoutineDay } from '../store/useTodayItems'
@@ -17,8 +18,8 @@ import type { AreaId, Block, BlockType, Routine, UserTemplate } from '../types'
 
 const inputCls = 'w-full rounded-lg border border-line bg-ink px-3 py-2.5 text-sm text-soft placeholder:text-muted'
 
-type Draft = { name: string; type: BlockType; areaId: AreaId; minutes: string; target: string; unit: string; step: string }
-const emptyDraft: Draft = { name: '', type: 'habito', areaId: 'foco', minutes: '', target: '', unit: '', step: '1' }
+type Draft = { name: string; type: BlockType; areaId: AreaId; minutes: string; target: string; unit: string; step: string; description: string }
+const emptyDraft: Draft = { name: '', type: 'habito', areaId: 'foco', minutes: '', target: '', unit: '', step: '1', description: '' }
 
 const toDraft = (b: Block): Draft => ({
   name: b.name,
@@ -28,11 +29,15 @@ const toDraft = (b: Block): Draft => ({
   target: b.target ? String(b.target) : '',
   unit: b.unit ?? '',
   step: String(b.step ?? 1),
+  description: b.description ?? '',
 })
 
-function fromDraft(d: Draft): Omit<Block, 'id'> {
+/** `initial`: o bloco que está sendo editado (descrição apagada vira `null` para limpar no servidor). */
+function fromDraft(d: Draft, initial?: Block): Omit<Block, 'id'> {
   const num = (s: string) => (s.trim() === '' ? undefined : Number(s.replace(',', '.')))
   const base: Omit<Block, 'id'> = { name: d.name.trim(), type: d.type, areaId: d.areaId, minutes: num(d.minutes) }
+  const description = descriptionPatch(d.description, initial?.description)
+  if (description !== undefined) base.description = description
   if (d.type === 'contador') return { ...base, target: num(d.target) ?? 1, unit: d.unit.trim() || undefined, step: num(d.step) ?? 1 }
   return base
 }
@@ -54,7 +59,7 @@ function BlockForm({ initial, onSave, onCancel }: { initial?: Block; onSave: (b:
       onSubmit={(e) => {
         e.preventDefault()
         if (!valid) return
-        onSave(fromDraft(d))
+        onSave(fromDraft(d, initial))
         if (!initial) setD({ ...emptyDraft, type: d.type, areaId: d.areaId })
       }}
     >
@@ -101,6 +106,8 @@ function BlockForm({ initial, onSave, onCancel }: { initial?: Block; onSave: (b:
           <input className={inputCls} inputMode="numeric" value={d.minutes} onChange={(e) => set({ minutes: e.target.value })} placeholder="—" />
         </label>
       </div>
+
+      <DescriptionField value={d.description} onChange={(description) => set({ description })} />
 
       {d.type === 'contador' && (
         <div className="grid grid-cols-3 gap-2 sm:gap-3">
@@ -150,6 +157,8 @@ const newId = () => crypto.randomUUID()
 function BlockRow({ target, block, index }: { target: EditorTarget; block: Block; index: number }) {
   const controls = useDragControls()
   const [editing, setEditing] = useState(false)
+  const [open, setOpen] = useState(false)
+  const descId = useId()
   const area = areaOf(useAreas(), block.areaId)
   const typeName = BLOCK_TYPES.find((t) => t.id === block.type)?.name
   const blocks = target.value.blocks
@@ -166,35 +175,50 @@ function BlockRow({ target, block, index }: { target: EditorTarget; block: Block
           onCancel={() => setEditing(false)}
         />
       ) : (
-        <div className="flex items-center gap-3 rounded-xl bg-panel-2 px-3 py-2.5">
-          <button
-            type="button"
-            onPointerDown={(e) => controls.start(e)}
-            aria-label={`Arrastar ${block.name}`}
-            className="cursor-grab touch-none text-muted active:cursor-grabbing"
-          >
-            <Icon name="grip" />
-          </button>
-          <span className="w-5 font-mono text-xs text-muted">{index + 1}</span>
-          <div className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-sm font-semibold">{block.name}</span>
-            <span className="font-mono text-[11.5px] text-muted">
-              <span style={{ color: area.color }}>{area.name.toLowerCase()}</span> · {typeName?.toLowerCase()}
-              {block.type === 'contador' && ` · meta ${block.target} ${block.unit ?? ''}`}
-              {block.minutes ? ` · ${block.minutes} min` : ''}
-            </span>
+        <div className="rounded-xl bg-panel-2 px-3 py-2.5">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onPointerDown={(e) => controls.start(e)}
+              aria-label={`Arrastar ${block.name}`}
+              className="cursor-grab touch-none text-muted active:cursor-grabbing"
+            >
+              <Icon name="grip" />
+            </button>
+            <span className="w-5 font-mono text-xs text-muted">{index + 1}</span>
+            <div className="flex min-w-0 flex-1 flex-col">
+              {block.description ? (
+                <DescriptionToggle open={open} onToggle={() => setOpen(!open)} controls={descId} className="self-start">
+                  <span className="truncate text-sm font-semibold">{block.name}</span>
+                </DescriptionToggle>
+              ) : (
+                <span className="truncate text-sm font-semibold">{block.name}</span>
+              )}
+              <span className="font-mono text-[11.5px] text-muted">
+                <span style={{ color: area.color }}>{area.name.toLowerCase()}</span> · {typeName?.toLowerCase()}
+                {block.type === 'contador' && ` · meta ${block.target} ${block.unit ?? ''}`}
+                {block.minutes ? ` · ${block.minutes} min` : ''}
+              </span>
+            </div>
+            <button type="button" onClick={() => setEditing(true)} aria-label={`Editar ${block.name}`} className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:text-soft">
+              <Icon name="edit" size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={() => target.setBlocks(blocks.filter((x) => x.id !== block.id))}
+              aria-label={`Remover ${block.name}`}
+              className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:text-erro"
+            >
+              <Icon name="trash" size={16} />
+            </button>
           </div>
-          <button type="button" onClick={() => setEditing(true)} aria-label={`Editar ${block.name}`} className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:text-soft">
-            <Icon name="edit" size={16} />
-          </button>
-          <button
-            type="button"
-            onClick={() => target.setBlocks(blocks.filter((x) => x.id !== block.id))}
-            aria-label={`Remover ${block.name}`}
-            className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:text-erro"
-          >
-            <Icon name="trash" size={16} />
-          </button>
+          {block.description && (
+            <DescriptionReveal id={descId} open={open}>
+              <div className="pt-2 pl-[60px]">
+                <ClampedDescription text={block.description} className="text-[14px] leading-[1.6] text-muted" />
+              </div>
+            </DescriptionReveal>
+          )}
         </div>
       )}
     </Reorder.Item>

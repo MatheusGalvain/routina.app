@@ -1,8 +1,9 @@
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Reorder, useDragControls } from 'framer-motion'
 import { areaOf } from '../../data/areas'
 import { useAreas } from '../../store/useRotina'
 import { Icon } from '../ui/ui'
+import { ClampedDescription, DescriptionField, DescriptionReveal, DetailsPill, descriptionPatch } from '../ui/Description'
 import type { AreaId, DayTask, TodayItem } from '../../types'
 
 /** Cabeçalho de um grupo da lista (rotina, ou estado no modo automático). */
@@ -11,6 +12,9 @@ export interface ListSection {
   label: string
   color?: string
 }
+
+/** O que o formulário de tarefa avulsa altera. */
+export type TaskPatch = { name: string; areaId: AreaId | null; description?: string | null }
 
 /** Agrupa pela rotina (o padrão). */
 export const byRoutine = (i: TodayItem): ListSection => ({ key: i.routine.id, label: i.routine.name, color: i.routine.color })
@@ -32,12 +36,19 @@ interface Props {
   /** "Minha ordem": arrastar os itens (ou mover com as setas no puxador). Recebe os ids na ordem nova. */
   onReorder?: (ids: string[]) => void
   /** Tarefas avulsas: editar e apagar. */
-  onEditTask?: (t: DayTask, patch: { name: string; areaId: AreaId | null }) => void
+  onEditTask?: (t: DayTask, patch: TaskPatch) => void
   onDeleteTask?: (t: DayTask) => void
   empty: ReactNode
 }
 
-/** Lista de blocos de um dia, agrupada por rotina (ou do jeito escolhido). Usada no Hoje e no Histórico. */
+/** Visual do cartão pelo estado: em andamento (azulado), concluído/pulado (apagado) ou normal. */
+function cardClass(i: TodayItem, activeId: string | null | undefined) {
+  const active = i.block.id === activeId && !i.done && !i.skipped
+  const state = active ? 'border-accent bg-[#1C2233]' : i.done || i.skipped ? 'border-[#222222] bg-[#181818]' : 'border-line bg-panel'
+  return `rounded-[14px] border px-[14px] py-3 transition-colors ${state}`
+}
+
+/** Lista de blocos de um dia em cartões, agrupada por rotina (ou do jeito escolhido). Usada no Hoje e no Histórico. */
 export function DayList({ items, sections = byRoutine, onReorder, empty, ...rest }: Props) {
   // Ordem local durante o arraste (a gravação acontece ao soltar).
   const [ids, setIds] = useState(() => items.map((i) => i.block.id))
@@ -59,7 +70,7 @@ export function DayList({ items, sections = byRoutine, onReorder, empty, ...rest
       onReorder(next)
     }
     return (
-      <Reorder.Group as="ol" axis="y" values={ids} onReorder={setIds} className="m-0 list-none p-0" aria-label="Lista do dia na sua ordem">
+      <Reorder.Group as="ol" axis="y" values={ids} onReorder={setIds} className="m-0 flex list-none flex-col gap-2 p-3 sm:p-4" aria-label="Lista do dia na sua ordem">
         {ordered.map((i, idx) => (
           <DraggableRow key={i.block.id} item={i} index={idx} total={ordered.length} onDrop={() => onReorder(ids)} onMove={(dir) => move(i.block.id, dir)} {...rest} />
         ))}
@@ -67,30 +78,41 @@ export function DayList({ items, sections = byRoutine, onReorder, empty, ...rest
     )
   }
 
+  // Grupos seguidos com a mesma chave (rotina ou estado); sem `sections`, um grupo só, sem cabeçalho.
+  const groups: { section?: ListSection; entries: { item: TodayItem; idx: number }[] }[] = []
+  items.forEach((item, idx) => {
+    const section = sections?.(item)
+    const last = groups[groups.length - 1]
+    if (last && last.section?.key === section?.key) last.entries.push({ item, idx })
+    else groups.push({ section, entries: [{ item, idx }] })
+  })
+
   return (
-    <ol className="m-0 list-none p-0">
-      {items.map((i, idx) => {
-        const section = sections?.(i)
-        const showSection = !!section && (idx === 0 || sections!(items[idx - 1]).key !== section.key)
-        return (
-          <li key={i.block.id} id={`bloco-${i.block.id}`} className="scroll-mt-24">
-            {showSection && (
-              <div className="flex items-center gap-2 border-t border-line px-5 pt-4 pb-2 font-mono text-xs text-muted first:border-t-0">
-                {section.color && <span className="h-2 w-2 rounded-full" style={{ background: section.color }} aria-hidden="true" />}
-                {section.label}
-              </div>
-            )}
-            <ItemRow item={i} index={idx} showRoutine={!sections || sections !== byRoutine} {...rest} />
-          </li>
-        )
-      })}
-    </ol>
+    <div className="flex flex-col gap-4 p-3 sm:p-4">
+      {groups.map((g, gi) => (
+        <section key={`${g.section?.key ?? 'lista'}-${gi}`} aria-label={g.section?.label}>
+          {g.section && (
+            <h2 className="m-0 flex items-center gap-2 px-1 pb-2 font-mono text-xs font-normal text-muted">
+              {g.section.color && <span className="h-2 w-2 rounded-full" style={{ background: g.section.color }} aria-hidden="true" />}
+              {g.section.label}
+            </h2>
+          )}
+          <ol className="m-0 flex list-none flex-col gap-2 p-0">
+            {g.entries.map(({ item, idx }) => (
+              <li key={item.block.id} id={`bloco-${item.block.id}`} className={`scroll-mt-24 ${cardClass(item, rest.activeId)}`}>
+                <ItemRow item={item} index={idx} showRoutine={!sections || sections !== byRoutine} {...rest} />
+              </li>
+            ))}
+          </ol>
+        </section>
+      ))}
+    </div>
   )
 }
 
 type RowProps = Omit<Props, 'items' | 'sections' | 'onReorder' | 'empty'> & { item: TodayItem; index: number; showRoutine?: boolean; handle?: ReactNode }
 
-/** Item arrastável do modo "Minha ordem": puxador para arrastar (mouse e toque) e setas do teclado. */
+/** Cartão arrastável do modo "Minha ordem": o cartão inteiro se move; puxador (mouse e toque) e setas do teclado. */
 function DraggableRow({ item, index, total, onDrop, onMove, ...rest }: RowProps & { total: number; onDrop: () => void; onMove: (dir: -1 | 1) => void }) {
   const controls = useDragControls()
   const onKey = (e: KeyboardEvent<HTMLButtonElement>) => {
@@ -108,8 +130,8 @@ function DraggableRow({ item, index, total, onDrop, onMove, ...rest }: RowProps 
       dragListener={false}
       dragControls={controls}
       onDragEnd={onDrop}
-      className="relative scroll-mt-24 list-none border-t border-line bg-ink first:border-t-0"
-      whileDrag={{ scale: 1.01, boxShadow: '0 12px 30px rgba(0,0,0,.45)', zIndex: 5 }}
+      className={`relative scroll-mt-24 list-none ${cardClass(item, rest.activeId)}`}
+      whileDrag={{ boxShadow: '0 8px 24px rgba(0,0,0,.35)', zIndex: 5 }}
     >
       <ItemRow
         item={item}
@@ -122,7 +144,7 @@ function DraggableRow({ item, index, total, onDrop, onMove, ...rest }: RowProps 
             onPointerDown={(e) => controls.start(e)}
             onKeyDown={onKey}
             aria-label={`Mover ${item.block.name} (posição ${index + 1} de ${total}). Arraste ou use as setas para cima e para baixo.`}
-            className="grid h-11 w-8 shrink-0 cursor-grab touch-none place-items-center rounded-lg text-muted hover:text-soft active:cursor-grabbing sm:h-8"
+            className="-ml-1 grid h-11 w-8 shrink-0 cursor-grab touch-none place-items-center rounded-lg text-muted hover:text-soft active:cursor-grabbing sm:h-8"
           >
             <Icon name="grip" />
           </button>
@@ -135,21 +157,29 @@ function DraggableRow({ item, index, total, onDrop, onMove, ...rest }: RowProps 
 function ItemRow({ item: i, index: idx, readOnly = false, activeId = null, onToggle, onInc, onSkip, onStart, onFocus, onEditTask, onDeleteTask, showRoutine = false, handle }: RowProps) {
   const areas = useAreas()
   const [editing, setEditing] = useState(false)
+  const [open, setOpen] = useState(false)
+  const descId = useId()
+  const description = i.block.description
   const task = i.dayTask
   const hasArea = !!i.block.areaId
   const area = areaOf(areas, i.block.areaId)
   const active = i.block.id === activeId && !i.done && !i.skipped
+  // Altura da linha do título = altura do check/botões, para tudo ficar alinhado ao topo do cartão.
+  const lineH = readOnly ? 'min-h-8' : 'min-h-11 sm:min-h-8'
+
+  // Marcou como feito: a descrição recolhe sozinha.
+  useEffect(() => {
+    if (i.done) setOpen(false)
+  }, [i.done])
 
   if (editing && task && onEditTask)
     return <TaskEditForm task={task} onSave={(patch) => (onEditTask(task, patch), setEditing(false))} onCancel={() => setEditing(false)} />
 
+  const nameCls = `font-semibold [overflow-wrap:anywhere] ${i.done ? 'text-muted line-through' : ''}`
+
   return (
-    <div
-      className={`flex flex-wrap items-center gap-x-3 gap-y-2 border-l-2 px-4 py-3 transition-colors sm:px-5 ${active ? 'border-accent bg-accent/10' : 'border-transparent'} ${
-        i.skipped ? 'opacity-50' : ''
-      }`}
-    >
-      {handle ?? <span className="hidden w-6 shrink-0 text-right font-mono text-xs text-muted sm:block">{idx + 1}</span>}
+    <div className={`flex flex-wrap items-start gap-x-3 gap-y-2 ${i.done || i.skipped ? 'opacity-70' : ''}`}>
+      {handle ?? <span className={`hidden w-6 shrink-0 items-center justify-end font-mono text-xs text-muted sm:flex ${lineH}`}>{idx + 1}</span>}
 
       {readOnly ? (
         <StatusBadge item={i} />
@@ -178,30 +208,43 @@ function ItemRow({ item: i, index: idx, readOnly = false, activeId = null, onTog
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className={`font-semibold [overflow-wrap:anywhere] ${i.done ? 'text-muted line-through' : ''}`}>{i.block.name}</span>
-        <span className="flex flex-wrap items-center gap-x-2 font-mono text-[11.5px] text-muted">
-          {showRoutine && (
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full" style={{ background: i.routine.color }} aria-hidden="true" />
-              {i.routine.name.toLowerCase()}
-              {(hasArea || i.block.type !== 'tarefa') && ' ·'}
-            </span>
-          )}
-          {hasArea && <span style={{ color: area.color }}>{area.name.toLowerCase()}</span>}
-          {i.block.type === 'tarefa' && !task && <span>· tarefa</span>}
-          {task?.carriedFrom && <span>{hasArea ? '· ' : ''}veio de outro dia</span>}
-          {i.block.type === 'contador' && i.block.unit && <span>· {i.block.unit}</span>}
-          {i.block.minutes ? <span>· {i.block.minutes} min</span> : null}
-          {readOnly && i.block.type === 'contador' && (
-            <span className={i.done ? 'text-ok' : ''}>
-              · {i.log.value ?? 0}/{i.block.target}
-            </span>
-          )}
-        </span>
+        <div className={`flex flex-col justify-center ${lineH}`}>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span className={nameCls}>{i.block.name}</span>
+            {description && <DetailsPill open={open} onToggle={() => setOpen(!open)} controls={descId} name={i.block.name} />}
+            {i.skipped && <span className="rounded-full border border-line px-2 font-mono text-[11px] leading-5 text-muted">pulado</span>}
+          </div>
+          <span className="flex flex-wrap items-center gap-x-2 font-mono text-[11.5px] text-muted">
+            {showRoutine && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: i.routine.color }} aria-hidden="true" />
+                {i.routine.name.toLowerCase()}
+                {(hasArea || i.block.type !== 'tarefa') && ' ·'}
+              </span>
+            )}
+            {hasArea && <span style={{ color: area.color }}>{area.name.toLowerCase()}</span>}
+            {i.block.type === 'tarefa' && !task && <span>· tarefa</span>}
+            {task?.carriedFrom && <span>{hasArea ? '· ' : ''}veio de outro dia</span>}
+            {i.block.type === 'contador' && i.block.unit && <span>· {i.block.unit}</span>}
+            {i.block.minutes ? <span>· {i.block.minutes} min</span> : null}
+            {readOnly && i.block.type === 'contador' && (
+              <span className={i.done ? 'text-ok' : ''}>
+                · {i.log.value ?? 0}/{i.block.target}
+              </span>
+            )}
+          </span>
+        </div>
+        {description && (
+          <DescriptionReveal id={descId} open={open}>
+            <div className="mt-2.5 border-t border-line pt-2.5">
+              <ClampedDescription text={description} className="text-[14px] leading-[1.6] text-muted" />
+            </div>
+          </DescriptionReveal>
+        )}
       </div>
 
       {!readOnly && (!i.done || (task && (onEditTask || onDeleteTask))) && (
-        <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
+        <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
           {!i.done && onStart && !i.skipped && (
             <button
               type="button"
@@ -248,16 +291,19 @@ function ItemRow({ item: i, index: idx, readOnly = false, activeId = null, onTog
 }
 
 /** Editar uma tarefa avulsa no lugar: nome e área (opcional). Enter salva, Esc cancela. */
-function TaskEditForm({ task, onSave, onCancel }: { task: DayTask; onSave: (p: { name: string; areaId: AreaId | null }) => void; onCancel: () => void }) {
+function TaskEditForm({ task, onSave, onCancel }: { task: DayTask; onSave: (p: TaskPatch) => void; onCancel: () => void }) {
   const areas = useAreas()
   const [name, setName] = useState(task.name)
   const [areaId, setAreaId] = useState(task.areaId ?? '')
+  const [description, setDescription] = useState(task.description ?? '')
   return (
     <form
-      className="flex flex-wrap items-end gap-2 border-l-2 border-accent bg-accent/5 px-4 py-3 sm:px-5"
+      className="flex flex-wrap items-end gap-2"
       onSubmit={(e) => {
         e.preventDefault()
-        if (name.trim()) onSave({ name, areaId: areaId || null })
+        if (!name.trim()) return
+        const desc = descriptionPatch(description, task.description)
+        onSave({ name, areaId: areaId || null, ...(desc !== undefined ? { description: desc } : {}) })
       }}
       onKeyDown={(e) => e.key === 'Escape' && onCancel()}
     >
@@ -276,6 +322,7 @@ function TaskEditForm({ task, onSave, onCancel }: { task: DayTask; onSave: (p: {
           ))}
         </select>
       </label>
+      <DescriptionField value={description} onChange={setDescription} className="w-full" />
       <div className="flex gap-2">
         <button type="submit" disabled={!name.trim()} className="min-h-11 rounded-full bg-accent px-4 text-sm font-bold text-ink disabled:opacity-40">
           Salvar

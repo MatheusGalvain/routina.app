@@ -6,7 +6,7 @@ import type { Block, BlockLog, DayLog, DayTask, PetState, PlanEntry, Routine, To
 export const AVULSAS = { id: 'avulsas', name: 'Avulsas', color: '#CDB8FF' } as const
 
 /** Tarefa avulsa no formato de bloco (para marcar, pular e entrar nas estatísticas como os outros). */
-export const dayTaskBlock = (t: DayTask): Block => ({ id: t.id, name: t.name, type: 'tarefa', areaId: t.areaId ?? '' })
+export const dayTaskBlock = (t: DayTask): Block => ({ id: t.id, name: t.name, type: 'tarefa', areaId: t.areaId ?? '', ...(t.description ? { description: t.description } : {}) })
 
 /** Tarefas avulsas de um dia, na ordem do grupo "Avulsas". */
 export function dayTaskItems(tasks: DayTask[], dayLog: DayLog | undefined, dateKey: string): TodayItem[] {

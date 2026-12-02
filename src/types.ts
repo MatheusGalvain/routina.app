@@ -33,6 +33,8 @@ export interface Block {
   target?: number
   unit?: string
   step?: number
+  /** Texto puro opcional (até 500 caracteres). `null` = limpar no servidor. */
+  description?: string | null
 }
 
 export interface Routine {
@@ -217,6 +219,8 @@ export interface DayTask {
   carriedFrom?: string
   /** Não concluída e já respondida no dia seguinte: levada para outro dia ou descartada. */
   resolution?: 'levada' | 'descartada'
+  /** Texto puro opcional (até 500 caracteres). `null` = limpar no servidor. */
+  description?: string | null
 }
 
 /** Como a lista do Hoje é ordenada. */

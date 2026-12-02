@@ -11,6 +11,7 @@ import { useTodayItems } from '../store/useTodayItems'
 import { setTodaySort, useSession } from '../sync/session'
 import { areaOf } from '../data/areas'
 import { showToast } from '../components/ui/Toast'
+import { DescriptionField } from '../components/ui/Description'
 import { Pet } from '../components/pets/Pet'
 import { STATE_STYLE, textColor } from '../components/pets/pets'
 import { useShownPet } from '../store/useCompanion'
@@ -98,12 +99,15 @@ function SortPicker({ value }: { value: TodaySort }) {
   )
 }
 
-/** Campo do topo: tarefa só de hoje (Enter adiciona), com área opcional. */
+/** Campo do topo: tarefa só de hoje (Enter adiciona), com área e descrição opcionais. */
 function AddDayTask({ date }: { date: string }) {
   const areas = useAreas()
   const addDayTask = useRotina((s) => s.addDayTask)
   const [name, setName] = useState('')
   const [areaId, setAreaId] = useState('')
+  const [description, setDescription] = useState('')
+  const [withDescription, setWithDescription] = useState(false)
+  const openDescRef = useRef<HTMLButtonElement>(null)
   const inputId = useId()
   return (
     <form
@@ -111,8 +115,10 @@ function AddDayTask({ date }: { date: string }) {
       onSubmit={(e) => {
         e.preventDefault()
         if (!name.trim()) return
-        addDayTask(date, name, areaId || null)
+        addDayTask(date, name, areaId || null, description)
         setName('')
+        setDescription('')
+        setWithDescription(false)
       }}
     >
       <label htmlFor={inputId} className="sr-only">
@@ -145,6 +151,27 @@ function AddDayTask({ date }: { date: string }) {
       <button type="submit" disabled={!name.trim()} className="min-h-11 rounded-full bg-ok px-4 text-sm font-bold text-ink disabled:opacity-40">
         Adicionar
       </button>
+      {withDescription ? (
+        <div className="flex w-full flex-col items-start gap-1">
+          <DescriptionField value={description} onChange={setDescription} className="w-full" autoFocus />
+          {/* Fecha o campo e descarta o texto; o foco volta para "+ Descrição". */}
+          <button
+            type="button"
+            onClick={() => {
+              setDescription('')
+              setWithDescription(false)
+              requestAnimationFrame(() => openDescRef.current?.focus())
+            }}
+            className="-mt-5 inline-flex min-h-9 items-center gap-1.5 rounded-full px-2 text-[12.5px] font-semibold text-muted hover:text-soft"
+          >
+            <Icon name="x" size={13} /> Remover descrição
+          </button>
+        </div>
+      ) : (
+        <button ref={openDescRef} type="button" onClick={() => setWithDescription(true)} className="min-h-9 rounded-full px-2 text-[12.5px] font-semibold text-muted hover:text-soft">
+          + Descrição (opcional)
+        </button>
+      )}
     </form>
   )
 }

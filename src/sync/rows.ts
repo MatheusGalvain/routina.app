@@ -59,6 +59,8 @@ export const blockRow = (uid: string, routineId: string, b: Block, position: num
   unit: b.unit ? clip(b.unit, 40) : null,
   step: positive(b.step),
   position,
+  // Coluna da migration 015: só vai quando o bloco já teve descrição (null = apagada).
+  ...(b.description !== undefined ? { description: b.description ? clip(b.description.trim(), 500) || null : null } : {}),
 })
 
 /** `custom_order` (migration 013) só vai quando a pessoa usou "Minha ordem" naquele dia. */
@@ -91,6 +93,8 @@ export const dayTaskRow = (uid: string, t: DayTask): Row => ({
   position: Math.max(0, t.position),
   carried_from: t.carriedFrom ?? null,
   resolution: t.resolution ?? null,
+  // Coluna da migration 015: só vai quando a tarefa já teve descrição (null = apagada).
+  ...(t.description !== undefined ? { description: t.description ? clip(t.description.trim(), 500) || null : null } : {}),
 })
 
 export const dayTaskRows = (uid: string, list: DayTask[]) => new Map(list.map((t) => [t.id, dayTaskRow(uid, t)]))
@@ -250,6 +254,7 @@ function blockFromRow(b: Row): Block {
   if (b.target != null) block.target = num(b.target)
   if (b.unit != null) block.unit = String(b.unit)
   if (b.step != null) block.step = num(b.step)
+  if (typeof b.description === 'string' && b.description) block.description = b.description
   return block
 }
 
@@ -346,6 +351,7 @@ export function toStore(r: RemoteData) {
         const task: DayTask = { id: String(t.id), date: String(t.date), name: String(t.name), areaId: t.area_id ? String(t.area_id) : null, position: Number(t.position ?? 0) }
         if (t.carried_from) task.carriedFrom = String(t.carried_from)
         if (t.resolution === 'levada' || t.resolution === 'descartada') task.resolution = t.resolution
+        if (typeof t.description === 'string' && t.description) task.description = t.description
         return task
       })
   }

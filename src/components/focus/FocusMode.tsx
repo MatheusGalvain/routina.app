@@ -10,6 +10,7 @@ import { isDone } from '../../lib/today'
 import { saveFocusSession } from '../../sync/focusSessions'
 import { FocusPet, type FocusPose } from './FocusPet'
 import { Icon } from '../ui/ui'
+import { DescriptionText } from '../ui/Description'
 
 /**
  * Modo foco com o pet (tela cheia, escura e calma). Montado uma vez no App; abre com useFocus().start(bloco).
@@ -351,6 +352,12 @@ function FocusScreen() {
       <div className="mt-3 h-1 w-[min(320px,70vw)] overflow-hidden rounded-full bg-line">
         <div className="h-full rounded-full transition-[width] duration-300" style={{ width: `${(1 - left / timer.total) * 100}%`, background: timer.phase === 'pause' ? 'var(--color-noite)' : 'var(--color-accent)' }} />
       </div>
+
+      {block?.description && (
+        <section aria-label="Descrição do bloco" className="mt-5 max-h-[30vh] w-[min(520px,100%)] overflow-y-auto rounded-2xl border border-line-2 bg-panel/50 px-4 py-3 text-left">
+          <DescriptionText text={block.description} />
+        </section>
+      )}
 
       {note && <p className="m-0 mt-4 text-sm font-semibold text-ok">{note}</p>}
 

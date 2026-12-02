@@ -132,8 +132,8 @@ export interface RotinaState {
   /** Acorda o pet hoje (botão "Acordar meu pet"). */
   wakePet: (date: string) => void
   /** Tarefa avulsa de um dia (fora das rotinas). Devolve o id. */
-  addDayTask: (date: string, name: string, areaId: AreaId | null) => string
-  updateDayTask: (id: string, patch: Partial<Pick<DayTask, 'name' | 'areaId'>>) => void
+  addDayTask: (date: string, name: string, areaId: AreaId | null, description?: string) => string
+  updateDayTask: (id: string, patch: Partial<Pick<DayTask, 'name' | 'areaId' | 'description'>>) => void
   /** Apaga a tarefa avulsa e o registro dela no dia. */
   deleteDayTask: (id: string) => void
   /** Tarefa não concluída de um dia anterior: leva para `today` (cria uma cópia) ou descarta. */
@@ -401,16 +401,18 @@ export const useRotina = create<RotinaState>()(
         },
         setActive: (blockId) => set({ activeBlockId: blockId }),
         wakePet: (date) => set({ wokenOn: date }),
-        addDayTask: (date, name, areaId) => {
+        addDayTask: (date, name, areaId, description) => {
           const id = uid()
           const list = get().dayTasks
           const position = list.filter((t) => t.date === date).reduce((m, t) => Math.max(m, t.position + 1), 0)
-          set({ dayTasks: [...list, { id, date, name: name.trim().slice(0, 200) || 'Tarefa', areaId, position }] })
+          const desc = description?.trim().slice(0, 500)
+          set({ dayTasks: [...list, { id, date, name: name.trim().slice(0, 200) || 'Tarefa', areaId, position, ...(desc ? { description: desc } : {}) }] })
           return id
         },
         updateDayTask: (id, patch) => {
           const clean = { ...patch }
           if (clean.name !== undefined) clean.name = clean.name.trim().slice(0, 200) || 'Tarefa'
+          if (typeof clean.description === 'string') clean.description = clean.description.trim().slice(0, 500) || null
           set({ dayTasks: get().dayTasks.map((t) => (t.id === id ? { ...t, ...clean } : t)) })
           // O registro do dia guarda a área: acompanha a mudança.
           const t = get().dayTasks.find((x) => x.id === id)
@@ -433,7 +435,7 @@ export const useRotina = create<RotinaState>()(
           let list = get().dayTasks.map((x) => (x.id === id ? { ...x, resolution } : x))
           if (resolution === 'levada') {
             const position = list.filter((x) => x.date === today).reduce((m, x) => Math.max(m, x.position + 1), 0)
-            list = [...list, { id: uid(), date: today, name: t.name, areaId: t.areaId, position, carriedFrom: t.id }]
+            list = [...list, { id: uid(), date: today, name: t.name, areaId: t.areaId, position, carriedFrom: t.id, ...(t.description ? { description: t.description } : {}) }]
           }
           set({ dayTasks: list })
         },
