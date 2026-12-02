@@ -41,14 +41,24 @@ interface Props {
   empty: ReactNode
 }
 
-/** Visual do cartão pelo estado: em andamento (azulado), concluído/pulado (apagado) ou normal. */
-function cardClass(i: TodayItem, activeId: string | null | undefined) {
-  const active = i.block.id === activeId && !i.done && !i.skipped
-  const state = active ? 'border-accent bg-[#1C2233]' : i.done || i.skipped ? 'border-[#222222] bg-[#181818]' : 'border-line bg-panel'
-  return `rounded-[14px] border px-[14px] py-3 transition-colors ${state}`
+const isActive = (i: TodayItem, activeId: string | null | undefined) => i.block.id === activeId && !i.done && !i.skipped
+
+/**
+ * Linha da "lista limpa": sem cartão, só a divisória embaixo. O hover (só onde há mouse) é um ::before
+ * arredondado, para a divisória continuar reta. Em andamento: brilho azulado e cantos arredondados.
+ */
+function rowClass(i: TodayItem, activeId: string | null | undefined) {
+  const active = isActive(i, activeId)
+  return `relative border-b py-[14px] ${active ? 'rounded-xl border-b-transparent px-3 shadow-[inset_0_0_0_1px_rgba(169,191,255,.10)]' : 'border-b-[#262626] px-1'} before:pointer-events-none before:absolute before:inset-0 before:rounded-xl before:transition-colors before:duration-150 before:content-[''] hover:before:bg-[rgba(242,240,237,.03)]`
 }
 
-/** Lista de blocos de um dia em cartões, agrupada por rotina (ou do jeito escolhido). Usada no Hoje e no Histórico. */
+const ACTIVE_BG = {
+  background:
+    'radial-gradient(140% 220% at 0% 50%, rgba(169,191,255,.13) 0%, rgba(169,191,255,.07) 35%, rgba(169,191,255,.025) 65%, rgba(169,191,255,0) 100%)',
+}
+const rowStyle = (i: TodayItem, activeId: string | null | undefined) => (isActive(i, activeId) ? ACTIVE_BG : undefined)
+
+/** Lista de blocos de um dia (lista limpa), agrupada por rotina (ou do jeito escolhido). Usada no Hoje e no Histórico. */
 export function DayList({ items, sections = byRoutine, onReorder, empty, ...rest }: Props) {
   // Ordem local durante o arraste (a gravação acontece ao soltar).
   const [ids, setIds] = useState(() => items.map((i) => i.block.id))
@@ -70,7 +80,7 @@ export function DayList({ items, sections = byRoutine, onReorder, empty, ...rest
       onReorder(next)
     }
     return (
-      <Reorder.Group as="ol" axis="y" values={ids} onReorder={setIds} className="m-0 flex list-none flex-col gap-2 p-3 sm:p-4" aria-label="Lista do dia na sua ordem">
+      <Reorder.Group as="ol" axis="y" values={ids} onReorder={setIds} className="m-3 flex list-none flex-col border-t border-[#262626] p-0 sm:m-4" aria-label="Lista do dia na sua ordem">
         {ordered.map((i, idx) => (
           <DraggableRow key={i.block.id} item={i} index={idx} total={ordered.length} onDrop={() => onReorder(ids)} onMove={(dir) => move(i.block.id, dir)} {...rest} />
         ))}
@@ -97,9 +107,9 @@ export function DayList({ items, sections = byRoutine, onReorder, empty, ...rest
               {g.section.label}
             </h2>
           )}
-          <ol className="m-0 flex list-none flex-col gap-2 p-0">
+          <ol className="m-0 flex list-none flex-col border-t border-[#262626] p-0">
             {g.entries.map(({ item, idx }) => (
-              <li key={item.block.id} id={`bloco-${item.block.id}`} className={`scroll-mt-24 ${cardClass(item, rest.activeId)}`}>
+              <li key={item.block.id} id={`bloco-${item.block.id}`} className={`scroll-mt-24 ${rowClass(item, rest.activeId)}`} style={rowStyle(item, rest.activeId)}>
                 <ItemRow item={item} index={idx} showRoutine={!sections || sections !== byRoutine} {...rest} />
               </li>
             ))}
@@ -112,7 +122,7 @@ export function DayList({ items, sections = byRoutine, onReorder, empty, ...rest
 
 type RowProps = Omit<Props, 'items' | 'sections' | 'onReorder' | 'empty'> & { item: TodayItem; index: number; showRoutine?: boolean; handle?: ReactNode }
 
-/** Cartão arrastável do modo "Minha ordem": o cartão inteiro se move; puxador (mouse e toque) e setas do teclado. */
+/** Linha arrastável do modo "Minha ordem": a linha inteira se move; puxador (mouse e toque) e setas do teclado. */
 function DraggableRow({ item, index, total, onDrop, onMove, ...rest }: RowProps & { total: number; onDrop: () => void; onMove: (dir: -1 | 1) => void }) {
   const controls = useDragControls()
   const onKey = (e: KeyboardEvent<HTMLButtonElement>) => {
@@ -130,8 +140,10 @@ function DraggableRow({ item, index, total, onDrop, onMove, ...rest }: RowProps 
       dragListener={false}
       dragControls={controls}
       onDragEnd={onDrop}
-      className={`relative scroll-mt-24 list-none ${cardClass(item, rest.activeId)}`}
-      whileDrag={{ boxShadow: '0 8px 24px rgba(0,0,0,.35)', zIndex: 5 }}
+      className={`scroll-mt-24 list-none ${rowClass(item, rest.activeId)}`}
+      style={rowStyle(item, rest.activeId)}
+      // Só enquanto arrasta: fundo de cartão, cantos arredondados e sombra leve.
+      whileDrag={{ backgroundColor: '#1C1C1C', borderRadius: 12, boxShadow: '0 8px 24px rgba(0,0,0,.35)', zIndex: 5 }}
     >
       <ItemRow
         item={item}
@@ -178,7 +190,7 @@ function ItemRow({ item: i, index: idx, readOnly = false, activeId = null, onTog
   const nameCls = `font-semibold [overflow-wrap:anywhere] ${i.done ? 'text-muted line-through' : ''}`
 
   return (
-    <div className={`flex flex-wrap items-start gap-x-3 gap-y-2 ${i.done || i.skipped ? 'opacity-70' : ''}`}>
+    <div className={`flex flex-wrap items-start gap-x-3 gap-y-2 ${i.done || i.skipped ? 'opacity-60' : ''}`}>
       {handle ?? <span className={`hidden w-6 shrink-0 items-center justify-end font-mono text-xs text-muted sm:flex ${lineH}`}>{idx + 1}</span>}
 
       {readOnly ? (
