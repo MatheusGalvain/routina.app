@@ -118,6 +118,12 @@ html[data-motion='reduzir'] .sc-anim { animation: none !important; }
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;
   }
+
+  /* Tudo que é botão mostra a mãozinha (o Tailwind v4 deixa o cursor padrão). Classes como cursor-grab ainda sobrescrevem. */
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
 }
 
 /* Editor de rotina no celular: a barra "Salvar rotina" fica fixa embaixo; o fim da página (rodapé) não some atrás dela. */

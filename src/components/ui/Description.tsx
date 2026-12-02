@@ -1,10 +1,10 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { forwardRef, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useReducedMotionPref } from '../../store/usePetPrefs'
 import { Icon } from './ui'
 
 /** Limite da descrição de blocos e tarefas avulsas (o mesmo do check no Supabase, migration 015). */
-export const DESCRIPTION_MAX = 500
+export const DESCRIPTION_MAX = 1000
 
 /** Descrição como vai para o store: sem espaços nas pontas e no limite. Vazia = sem descrição. */
 export const cleanDescription = (s: string | null | undefined) => (s ?? '').trim().slice(0, DESCRIPTION_MAX)
@@ -108,7 +108,7 @@ export function DescriptionReveal({ id, open, children }: { id: string; open: bo
  * Descrição limitada a 3 linhas, com "Ver mais" / "Ver menos" só quando o texto passa disso.
  * Mede de novo quando a largura muda (girar o celular, redimensionar).
  */
-export function ClampedDescription({ text, className = '' }: { text: string; className?: string }) {
+export function ClampedDescription({ text, className = '', after }: { text: string; className?: string; after?: ReactNode }) {
   const id = useId()
   const ref = useRef<HTMLDivElement>(null)
   const [expanded, setExpanded] = useState(false)
@@ -127,10 +127,15 @@ export function ClampedDescription({ text, className = '' }: { text: string; cla
       <div ref={ref} id={id} className={`max-w-[65ch] ${expanded ? '' : 'line-clamp-3'}`}>
         <DescriptionText text={text} className={className} />
       </div>
-      {(overflows || expanded) && (
-        <button type="button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} aria-controls={id} className="min-h-8 rounded-md text-[13px] font-semibold text-accent hover:underline">
-          {expanded ? 'Ver menos' : 'Ver mais'}
-        </button>
+      {(overflows || expanded || after) && (
+        <div className="flex flex-wrap items-center gap-x-4">
+          {(overflows || expanded) && (
+            <button type="button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} aria-controls={id} className="min-h-8 rounded-md text-[13px] font-semibold text-accent hover:underline">
+              {expanded ? 'Ver menos' : 'Ver mais'}
+            </button>
+          )}
+          {after}
+        </div>
       )}
     </div>
   )
@@ -183,5 +188,114 @@ export function DescriptionToggle({ open, onToggle, controls, children, classNam
         <Icon name="chevron-down" size={12} className={`${reduced ? '' : 'transition-transform duration-200'} ${open ? 'rotate-180' : ''}`} />
       </span>
     </button>
+  )
+}
+
+/** Botão de texto "Editar" no fim da descrição aberta (lista do Hoje). */
+export const EditDescriptionButton = forwardRef<HTMLButtonElement, { onClick: () => void; name: string }>(function EditDescriptionButton({ onClick, name }, ref) {
+  const reduced = useReducedMotionPref()
+  return (
+    <button
+      ref={ref}
+      type="button"
+      onClick={onClick}
+      className={`min-h-8 rounded-md text-[13px] text-[#8F8B85] underline decoration-[#8F8B85]/40 underline-offset-[3px] hover:text-[#F2F0ED] hover:decoration-[#F2F0ED]/40 ${reduced ? '' : 'transition-colors duration-150'}`}
+    >
+      Editar<span className="sr-only"> a descrição de {name}</span>
+    </button>
+  )
+})
+
+/**
+ * Bolinha "+" ao lado do título dos blocos sem descrição: abre o editor vazio.
+ * Um ::before invisível garante 44px de área de toque sem mudar os 22px visuais.
+ */
+export function AddDetailsButton({ onClick, name }: { onClick: () => void; name: string }) {
+  const reduced = useReducedMotionPref()
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={`Adicionar detalhes${name ? ` em ${name}` : ''}`}
+      title="Adicionar detalhes"
+      className={`group relative grid h-[22px] w-[22px] shrink-0 place-items-center rounded-full border-0 bg-[rgba(242,240,237,.06)] text-[#8F8B85] hover:bg-[rgba(242,240,237,.12)] hover:text-[#F2F0ED] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A9BFFF] ${reduced ? '' : 'transition-colors duration-150'} before:absolute before:top-1/2 before:left-1/2 before:h-11 before:w-11 before:-translate-x-1/2 before:-translate-y-1/2 before:content-['']`}
+    >
+      <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+        <path d="M8 2.5v11M2.5 8h11" />
+      </svg>
+    </button>
+  )
+}
+
+/**
+ * Editor da descrição no lugar do texto (lista do Hoje): textarea que cresce com o texto
+ * (mínimo 3 linhas), contador, Salvar / Cancelar. Esc cancela; Ctrl/Cmd+Enter salva.
+ */
+export function InlineDescriptionEditor({ value, onChange, onSave, onCancel, name, routineWide = false }: { value: string; onChange: (v: string) => void; onSave: () => void; onCancel: () => void; name: string; routineWide?: boolean }) {
+  const id = useId()
+  const ref = useRef<HTMLTextAreaElement>(null)
+
+  // Altura acompanha o texto (border-box: soma as bordas ao scrollHeight).
+  const fit = () => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`
+  }
+  useLayoutEffect(fit, [value])
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const ro = new ResizeObserver(() => fit())
+    ro.observe(el.parentElement ?? el)
+    // Foco automático com o cursor no fim do texto.
+    el.focus()
+    el.setSelectionRange(el.value.length, el.value.length)
+    return () => ro.disconnect()
+  }, [])
+
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      onCancel()
+    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault()
+      onSave()
+    }
+  }
+
+  return (
+    <div className="flex max-w-[65ch] flex-col gap-2">
+      <textarea
+        ref={ref}
+        value={value}
+        rows={3}
+        maxLength={DESCRIPTION_MAX}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={onKeyDown}
+        aria-label={`Descrição de ${name}`}
+        aria-describedby={`${id}-contador${routineWide ? ` ${id}-aviso` : ''}`}
+        placeholder="Detalhes, passos ou um link"
+        className="block w-full resize-none overflow-hidden rounded-[10px] border border-[#3A3A3A] bg-[#141414] px-3 py-2.5 text-[14px] leading-[1.6] text-soft placeholder:text-[#8F8B85] focus-visible:border-[#55524E] focus-visible:outline-none"
+      />
+      {routineWide && (
+        <p id={`${id}-aviso`} className="m-0 text-[12px] text-[#8F8B85]">
+          Isso muda a descrição em todos os dias desta rotina.
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={onSave} className="min-h-8 rounded-full bg-[#A9BFFF] px-3.5 text-[13px] font-bold text-[#141414]">
+          Salvar
+        </button>
+        <button type="button" onClick={onCancel} className="min-h-8 rounded-md px-2 text-[13px] text-[#8F8B85] hover:text-[#F2F0ED]">
+          Cancelar
+        </button>
+        <span id={`${id}-contador`} className="ml-auto font-mono text-[11px] text-[#8F8B85]">
+          {value.length}/{DESCRIPTION_MAX}
+          <span className="sr-only"> caracteres</span>
+        </span>
+      </div>
+    </div>
   )
 }

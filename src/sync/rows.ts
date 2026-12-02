@@ -60,7 +60,7 @@ export const blockRow = (uid: string, routineId: string, b: Block, position: num
   step: positive(b.step),
   position,
   // Coluna da migration 015: só vai quando o bloco já teve descrição (null = apagada).
-  ...(b.description !== undefined ? { description: b.description ? clip(b.description.trim(), 500) || null : null } : {}),
+  ...(b.description !== undefined ? { description: b.description ? clip(b.description.trim(), 1000) || null : null } : {}),
 })
 
 /** `custom_order` (migration 013) só vai quando a pessoa usou "Minha ordem" naquele dia. */
@@ -94,7 +94,7 @@ export const dayTaskRow = (uid: string, t: DayTask): Row => ({
   carried_from: t.carriedFrom ?? null,
   resolution: t.resolution ?? null,
   // Coluna da migration 015: só vai quando a tarefa já teve descrição (null = apagada).
-  ...(t.description !== undefined ? { description: t.description ? clip(t.description.trim(), 500) || null : null } : {}),
+  ...(t.description !== undefined ? { description: t.description ? clip(t.description.trim(), 1000) || null : null } : {}),
 })
 
 export const dayTaskRows = (uid: string, list: DayTask[]) => new Map(list.map((t) => [t.id, dayTaskRow(uid, t)]))

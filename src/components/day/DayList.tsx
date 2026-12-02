@@ -1,9 +1,9 @@
-import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Reorder, useDragControls } from 'framer-motion'
 import { areaOf } from '../../data/areas'
 import { useAreas } from '../../store/useRotina'
 import { Icon } from '../ui/ui'
-import { ClampedDescription, DescriptionField, DescriptionReveal, DetailsPill, descriptionPatch } from '../ui/Description'
+import { AddDetailsButton, ClampedDescription, DescriptionField, DescriptionReveal, DetailsPill, EditDescriptionButton, InlineDescriptionEditor, descriptionPatch } from '../ui/Description'
 import type { AreaId, DayTask, TodayItem } from '../../types'
 
 /** Cabeçalho de um grupo da lista (rotina, ou estado no modo automático). */
@@ -38,6 +38,11 @@ interface Props {
   /** Tarefas avulsas: editar e apagar. */
   onEditTask?: (t: DayTask, patch: TaskPatch) => void
   onDeleteTask?: (t: DayTask) => void
+  /**
+   * Editar a descrição direto na lista. Recebe o texto novo, ou `null` para remover.
+   * Sem esta função não aparecem o "Editar" nem a bolinha "+".
+   */
+  onEditDescription?: (i: TodayItem, description: string | null) => void
   empty: ReactNode
 }
 
@@ -49,7 +54,7 @@ const isActive = (i: TodayItem, activeId: string | null | undefined) => i.block.
  */
 function rowClass(i: TodayItem, activeId: string | null | undefined) {
   const active = isActive(i, activeId)
-  return `relative border-b py-[14px] ${active ? 'rounded-xl border-b-transparent px-3 shadow-[inset_0_0_0_1px_rgba(169,191,255,.10)]' : 'border-b-[#262626] px-1'} before:pointer-events-none before:absolute before:inset-0 before:rounded-xl before:transition-colors before:duration-150 before:content-[''] hover:before:bg-[rgba(242,240,237,.03)]`
+  return `relative isolate border-b py-[14px] ${active ? 'rounded-xl border-b-transparent px-3 shadow-[inset_0_0_0_1px_rgba(169,191,255,.10)]' : 'border-b-[#262626] px-1'} before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-xl before:transition-colors before:duration-150 before:content-[''] hover:before:bg-[#1A1A1A]`
 }
 
 const ACTIVE_BG = {
@@ -166,7 +171,7 @@ function DraggableRow({ item, index, total, onDrop, onMove, ...rest }: RowProps 
   )
 }
 
-function ItemRow({ item: i, index: idx, readOnly = false, activeId = null, onToggle, onInc, onSkip, onStart, onFocus, onEditTask, onDeleteTask, showRoutine = false, handle }: RowProps) {
+function ItemRow({ item: i, index: idx, readOnly = false, activeId = null, onToggle, onInc, onSkip, onStart, onFocus, onEditTask, onDeleteTask, onEditDescription, showRoutine = false, handle }: RowProps) {
   const areas = useAreas()
   const [editing, setEditing] = useState(false)
   const [open, setOpen] = useState(false)
@@ -179,9 +184,43 @@ function ItemRow({ item: i, index: idx, readOnly = false, activeId = null, onTog
   // Altura da linha do título = altura do check/botões, para tudo ficar alinhado ao topo do cartão.
   const lineH = readOnly ? 'min-h-8' : 'min-h-11 sm:min-h-8'
 
-  // Marcou como feito: a descrição recolhe sozinha.
+  // Edição da descrição no lugar do texto.
+  const canEditDesc = !readOnly && !!onEditDescription
+  const [editingDesc, setEditingDesc] = useState(false)
+  const [draft, setDraft] = useState('')
+  const ctlRef = useRef<HTMLSpanElement>(null) // onde ficam a pílula "detalhes" ou a bolinha "+"
+  const editBtnRef = useRef<HTMLButtonElement>(null)
+  // Depois de fechar o editor, o foco volta para o "Editar" (ainda há descrição) ou para a bolinha "+".
+  const refocus = (hasText: boolean) =>
+    requestAnimationFrame(() => (hasText ? editBtnRef.current : ctlRef.current?.querySelector('button'))?.focus())
+  const startDescEdit = () => {
+    setDraft(description ?? '')
+    setEditingDesc(true)
+  }
+  const cancelDescEdit = () => {
+    setEditingDesc(false)
+    if (!description) setOpen(false)
+    refocus(!!description)
+  }
+  const saveDescEdit = () => {
+    const next = descriptionPatch(draft, description)
+    if (next !== undefined && next !== (description ?? null)) onEditDescription?.(i, next)
+    setEditingDesc(false)
+    setOpen(!!next)
+    refocus(!!next)
+  }
+  // Marcar como feito durante a edição: pergunta e, se confirmar, descarta o texto antes de marcar.
+  const toggle = () => {
+    if (editingDesc && !i.done) {
+      if (!window.confirm('Descartar a edição da descrição?')) return
+      setEditingDesc(false)
+    }
+    onToggle?.(i)
+  }
+
+  // Marcou como feito: a descrição recolhe sozinha (menos se estiver sendo editada, ex.: contador chegou na meta).
   useEffect(() => {
-    if (i.done) setOpen(false)
+    if (i.done && !editingDesc) setOpen(false)
   }, [i.done])
 
   if (editing && task && onEditTask)
@@ -210,7 +249,7 @@ function ItemRow({ item: i, index: idx, readOnly = false, activeId = null, onTog
       ) : (
         <button
           type="button"
-          onClick={() => onToggle?.(i)}
+          onClick={toggle}
           aria-pressed={i.done}
           aria-label={`${i.done ? 'Desmarcar' : 'Marcar'} ${i.block.name}`}
           className={`grid h-11 w-11 shrink-0 place-items-center rounded-full border-2 sm:h-8 sm:w-8 ${i.done ? 'border-ok bg-ok text-ink' : 'border-line-strong text-transparent'}`}
@@ -223,7 +262,15 @@ function ItemRow({ item: i, index: idx, readOnly = false, activeId = null, onTog
         <div className={`flex flex-col justify-center ${lineH}`}>
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span className={nameCls}>{i.block.name}</span>
-            {description && <DetailsPill open={open} onToggle={() => setOpen(!open)} controls={descId} name={i.block.name} />}
+            {(description || canEditDesc) && (
+              <span ref={ctlRef} className="inline-flex">
+                {description ? (
+                  <DetailsPill open={open || editingDesc} onToggle={() => (editingDesc ? cancelDescEdit() : setOpen(!open))} controls={descId} name={i.block.name} />
+                ) : (
+                  <AddDetailsButton onClick={() => (editingDesc ? cancelDescEdit() : startDescEdit())} name={i.block.name} />
+                )}
+              </span>
+            )}
             {i.skipped && <span className="rounded-full border border-line px-2 font-mono text-[11px] leading-5 text-muted">pulado</span>}
           </div>
           <span className="flex flex-wrap items-center gap-x-2 font-mono text-[11.5px] text-muted">
@@ -246,10 +293,25 @@ function ItemRow({ item: i, index: idx, readOnly = false, activeId = null, onTog
             )}
           </span>
         </div>
-        {description && (
-          <DescriptionReveal id={descId} open={open}>
+        {(description || canEditDesc) && (
+          <DescriptionReveal id={descId} open={editingDesc || (open && !!description)}>
             <div className="mt-2.5 border-t border-line pt-2.5">
-              <ClampedDescription text={description} className="text-[14px] leading-[1.6] text-muted" />
+              {editingDesc ? (
+                <InlineDescriptionEditor
+                  value={draft}
+                  onChange={setDraft}
+                  onSave={saveDescEdit}
+                  onCancel={cancelDescEdit}
+                  name={i.block.name}
+                  routineWide={!task}
+                />
+              ) : description ? (
+                <ClampedDescription
+                  text={description}
+                  className="text-[14px] leading-[1.6] text-muted"
+                  after={canEditDesc && <EditDescriptionButton ref={editBtnRef} onClick={startDescEdit} name={i.block.name} />}
+                />
+              ) : null}
             </div>
           </DescriptionReveal>
         )}

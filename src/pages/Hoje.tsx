@@ -237,7 +237,7 @@ export function Hoje() {
   const dayLog = useRotina((s) => s.logs[date])
   const activeId = useRotina((s) => s.activeBlockId)
   const sort = useSession((s) => s.profile?.todaySort ?? 'rotina')
-  const { toggleDone, increment, toggleSkip, setActive, setNote, setDayOrder, updateDayTask, deleteDayTask } = useRotina.getState()
+  const { toggleDone, increment, toggleSkip, setActive, setNote, setDayOrder, updateDayTask, deleteDayTask, updateBlock } = useRotina.getState()
 
   const items = useTodayItems()
   const sorted = useMemo(() => sortTodayItems(items, sort, dayLog?.order, activeId), [items, sort, dayLog?.order, activeId])
@@ -296,6 +296,10 @@ export function Hoje() {
             sections={sort === 'rotina' ? byRoutine : sort === 'auto' ? (i) => STATUS_SECTIONS[statusRank(i)] : null}
             onReorder={sort === 'manual' ? (ids) => setDayOrder(date, ids) : undefined}
             onEditTask={(t, patch) => updateDayTask(t.id, patch)}
+            // Tarefa avulsa: só nela. Bloco de rotina: no bloco da rotina (vale para todos os dias), como no editor.
+            onEditDescription={(i, description) =>
+              i.dayTask ? updateDayTask(i.dayTask.id, { description }) : updateBlock(i.routine.id, i.block.id, { description })
+            }
             onDeleteTask={(t) => {
               deleteDayTask(t.id)
               showToast(`"${t.name}" apagada.`)

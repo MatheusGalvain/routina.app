@@ -405,14 +405,14 @@ export const useRotina = create<RotinaState>()(
           const id = uid()
           const list = get().dayTasks
           const position = list.filter((t) => t.date === date).reduce((m, t) => Math.max(m, t.position + 1), 0)
-          const desc = description?.trim().slice(0, 500)
+          const desc = description?.trim().slice(0, 1000)
           set({ dayTasks: [...list, { id, date, name: name.trim().slice(0, 200) || 'Tarefa', areaId, position, ...(desc ? { description: desc } : {}) }] })
           return id
         },
         updateDayTask: (id, patch) => {
           const clean = { ...patch }
           if (clean.name !== undefined) clean.name = clean.name.trim().slice(0, 200) || 'Tarefa'
-          if (typeof clean.description === 'string') clean.description = clean.description.trim().slice(0, 500) || null
+          if (typeof clean.description === 'string') clean.description = clean.description.trim().slice(0, 1000) || null
           set({ dayTasks: get().dayTasks.map((t) => (t.id === id ? { ...t, ...clean } : t)) })
           // O registro do dia guarda a área: acompanha a mudança.
           const t = get().dayTasks.find((x) => x.id === id)
