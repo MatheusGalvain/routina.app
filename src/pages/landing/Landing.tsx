@@ -111,7 +111,7 @@ const STEPS = [
 
 const FAQ = [
   { q: 'Preciso criar senha?', a: 'Não. Você digita o e-mail e recebe um código de acesso. Cada pedido novo cancela o anterior, então use sempre o e-mail mais recente.' },
-  { q: 'Funciona no celular?', a: 'Sim. O Habbit Do roda no navegador e pode ser instalado na tela inicial como um app.' },
+  { q: 'Funciona no celular?', a: 'Sim. O Habbit Do roda direto no navegador do celular, sem precisar baixar nada. É só abrir o site e entrar com o seu e-mail.' },
   { q: 'E se eu passar uns dias sem usar?', a: 'Nada se perde. O pet só fica dormindo até você voltar, e os troféus e fases que você conquistou continuam seus.' },
   { q: 'Posso apagar meus dados?', a: 'Pode. No seu perfil dá para baixar tudo o que está salvo ou excluir a conta junto com os dados.' },
 ]
